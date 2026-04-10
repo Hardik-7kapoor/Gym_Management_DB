@@ -1,0 +1,364 @@
+import pymysql
+from datetime import date, timedelta, datetime
+
+# --- Admin credentials ---
+ADMIN_USERNAME = "admin"
+ADMIN_PASSWORD = "password123"
+
+# --- Connect to MySQL database ---
+conn = pymysql.connect(
+    host="localhost",
+    user="root",
+    password='systm',
+    database="Gym_management"
+)
+cursor = conn.cursor()
+
+# --- Admin login ---
+def admin_login():
+    print("--- Admin Login ---")
+    username = input("Enter admin username: ")
+    password = input("Enter admin password: ")
+    return username == ADMIN_USERNAME and password == ADMIN_PASSWORD
+
+# --- Member login ---
+def member_login():
+    print("--- Member Login ---")
+    try:
+        member_id = int(input("Enter Member ID: "))
+    except ValueError:
+        print("Invalid Member ID. Please enter a number.")
+        return
+
+    cursor.execute("SELECT Name, Join_Date, Membership_Type, Contact FROM Members WHERE Member_ID = %s", (member_id,))
+    result = cursor.fetchone()
+    if result:
+        name, join_date, membership_type, contact = result
+
+        if isinstance(join_date, str):
+            join_date = datetime.strptime(join_date, "%Y-%m-%d").date()
+
+        today = date.today()
+        expiry_date = join_date + timedelta(days=365 if membership_type.lower() == 'yearly' else 30)
+        remaining = expiry_date - today 
+        print(f"Welcome {name}! Contact: {contact}")
+        print(f"Membership valid until: {expiry_date} ({remaining.days} days remaining)")
+
+        arrival = input("Enter arrival time (HH:MM): ")
+        departure = input("Enter departure time (HH:MM): ")
+        cursor.execute("INSERT INTO attendance(member_id, date, arrival_time, departure_time) VALUES (%s, %s, %s, %s)",
+                       (member_id, today, arrival, departure))
+        conn.commit()
+        print("Attendance recorded.")
+    else:
+        print("Member ID not found.")
+
+# --- Trainer login ---
+def trainer_login():
+    print("--- Trainer Login ---")
+    try:
+        trainer_id = int(input("Enter Trainer ID: "))
+    except ValueError:
+        print("Invalid Trainer ID. Please enter a number.")
+        return
+
+    cursor.execute("SELECT name, specialty FROM trainers WHERE trainer_id = %s", (trainer_id,))
+    result = cursor.fetchone()
+    if result:
+        print(f"Welcome {result[0]} (Specialty: {result[1]})")
+    else:
+        print("Trainer ID not found.")
+
+# --- Admin features ---
+def add_member():
+    name = input("Enter Member Name: ")
+    try:
+        age = int(input("Enter Age: "))
+    except ValueError:
+        print("Invalid age. Please enter a number.")
+        return
+    gender = input("Enter Gender (Male/Female): ")
+    membership = input("Enter Membership Type (Yearly/Monthly): ")
+    
+    if membership.lower() == "yearly":
+        price = 12000.00  # Set your yearly price here
+    elif membership.lower() == "monthly":
+        price = 1200.00  # Set your monthly price here
+    else:
+        print("Invalid membership type.")
+        return
+
+    contact = input("Enter Contact Number: ")
+    join_date = date.today()
+    
+    cursor.execute("""
+        INSERT INTO Members(Name, Age, Gender, Join_Date, Membership_Type, Membership_Price, Contact)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+    """, (name, age, gender, join_date, membership, price, contact))
+    
+    conn.commit()
+    print(f"Member '{name}' added successfully with {membership} membership at ₹{price}.")
+def show_members():
+    cursor.execute("SELECT * FROM Members")
+    for row in cursor.fetchall():
+        print(row)
+
+def renew_membership():
+    try:
+        member_id = int(input("Enter Member ID to renew: "))
+    except ValueError:
+        print("Invalid Member ID. Please enter a number.")
+        return
+    new_type = input("Enter new membership type (Yearly/Monthly): ")
+    cursor.execute("UPDATE Members SET Membership_Type = %s, Join_Date = %s WHERE Member_ID = %s",
+                   (new_type, date.today(), member_id))
+    conn.commit()
+    print("Membership renewed.")
+
+def add_trainer():
+    name = input("Enter Trainer Name: ")
+    specialty = input("Enter Specialty: ")
+    Slot_fees = 5000.00
+    #cursor.execute("INSERT INTO trainers(name, specialty) VALUES (%s, %s)", (name, specialty))
+    cursor.execute("INSERT INTO trainers(name, specialty, slot_fees) VALUES (%s, %s, %s)",(name, specialty, 5000.00))
+
+    conn.commit()
+    print("Trainer added.")
+
+def show_trainers():
+    cursor.execute("SELECT * FROM trainers")
+    for row in cursor.fetchall():
+        print(row)
+
+def book_slot():
+    try:
+        member_id = int(input("Enter Member ID: "))
+    except ValueError:
+        print("Invalid Member ID. Please enter a number.")
+        return
+    booking_date = date.today()
+    start = input("Enter start time (HH:MM): ")
+    end = input("Enter end time (HH:MM): ")
+
+    cursor.execute("""
+        SELECT COUNT(*) FROM gym_bookings
+        WHERE booking_date = %s AND start_time = %s AND end_time = %s
+    """, (booking_date, start, end))
+
+    count = cursor.fetchone()[0]
+
+    if count >= 20:
+        print(" slot full! Only 20 members can book for a 1-hour slot.")
+        return
+
+    cursor.execute("INSERT INTO gym_bookings(member_id, booking_date, start_time, end_time) VALUES (%s, %s, %s, %s)",
+                   (member_id, booking_date, start, end))
+    conn.commit()
+    print(" Slot booked.")
+
+def assign_diet():
+    try:
+        member_id = int(input("Enter Member ID: "))
+    except ValueError:
+        print("Invalid Member ID. Please enter a number.")
+        return
+    diet_plan = input("Enter Diet Plan Description: ")
+    cursor.execute("INSERT INTO diet_plans(member_id, plan_description, assigned_date) VALUES (%s, %s, %s)",
+                   (member_id, diet_plan, date.today()))
+    conn.commit()
+    print("Diet plan assigned.")
+
+def add_meal():
+    try:
+        member_id = int(input("Enter Member ID: "))
+    except ValueError:
+        print("Invalid Member ID. Please enter a number.")
+        return
+    meal_time = input("Meal Time (Breakfast/Lunch/Dinner): ")
+    description = input("Meal Description: ")
+    try:
+        calories = int(input("Calories: "))
+    except ValueError:
+        print("Invalid calories. Please enter a number.")
+        return
+    meal_date = date.today()
+    cursor.execute("INSERT INTO meal_plans(member_id, meal_time, meal_description, calories, meal_date) VALUES (%s, %s, %s, %s, %s)",
+                   (member_id, meal_time, description, calories, meal_date))
+    conn.commit()
+    print("Meal added.")
+
+def add_cafeteria_membership():
+    try:
+        member_id = int(input("Enter Member ID for cafeteria membership: "))
+    except ValueError:
+        print("Invalid Member ID. Please enter a number.")
+        return
+    plan = input("Enter cafeteria plan description: ")
+    cursor.execute("INSERT INTO cafeteria_membership(member_id, plan_description, start_date) VALUES (%s, %s, %s)",
+                   (member_id, plan, date.today()))
+    conn.commit()
+    print("Cafeteria membership added.")
+
+def add_child_play_membership():
+    try:
+        member_id = int(input("Enter Member ID for child play membership: "))
+    except ValueError:
+        print("Invalid Member ID. Please enter a number.")
+        return
+    play_area = input("Enter play area name: ")
+    cursor.execute("INSERT INTO child_play(member_id, play_area, start_date) VALUES (%s, %s, %s)",
+                   (member_id, play_area, date.today()))
+    conn.commit()
+    print("Child play membership added.")
+
+def view_membership_time():
+    cursor.execute("SELECT Member_ID, Name, Join_Date, Membership_Type FROM Members")
+    members = cursor.fetchall()
+    today = date.today()
+    print("\n--- Membership Validity ---")
+    for member_id, name, join_date, membership_type in members:
+        if isinstance(join_date, str):
+            join_date = datetime.strptime(join_date, "%Y-%m-%d").date()
+        expiry_date = join_date + timedelta(days=365 if membership_type.lower() == 'yearly' else 30)
+        remaining = expiry_date - today
+        print(f"ID: {member_id}, Name: {name}, Membership expires on {expiry_date}, {remaining.days} days remaining")
+
+# --- Payment functions ---
+def make_payment():
+    try:
+        member_id = int(input("Enter Member ID: "))
+        amount = float(input("Enter Payment Amount: "))
+    except ValueError:
+        print("Invalid input. Please enter correct numeric values.")
+        return
+    payment_date = date.today()
+    cursor.execute("INSERT INTO payments(member_id, amount, payment_date) VALUES (%s, %s, %s)",
+                   (member_id, amount, payment_date))
+    conn.commit()
+    print("Payment recorded successfully.")
+
+def view_payment_history():	
+    try:
+        member_id = int(input("Enter Member ID to view payment history: "))
+    except ValueError:
+        print("Invalid Member ID. Please enter a number.")
+        return
+
+    cursor.execute("SELECT amount, payment_date FROM payments WHERE member_id = %s ORDER BY payment_date DESC", (member_id,))
+    payments = cursor.fetchall()
+    if payments:
+        print(f"\nPayment History for Member ID {member_id}:")
+        for amount, payment_date in payments:
+            print(f"Date: {payment_date}, Amount: ${amount:.2f}")
+    else:
+        print("No payment history found for this member.")
+
+# --- Equipment Management ---
+def add_equipment():
+    name = input("Enter Equipment Name: ")
+    try:
+        quantity = int(input("Enter Quantity: "))
+    except ValueError:
+        print("Invalid quantity. Please enter a number.")
+        return
+    purchase_date = input("Enter Purchase Date (YYYY-MM-DD): ")
+    maintenance_date = input("Enter Last Maintenance Date (YYYY-MM-DD): ")
+
+    try:
+        cursor.execute(
+            "INSERT INTO gym_equipment(name, quantity, purchase_date, maintenance_date) VALUES (%s, %s, %s, %s)",
+            (name, quantity, purchase_date, maintenance_date)
+        )
+        conn.commit()
+        print("Equipment added successfully.")
+    except Exception as e:
+        print("Error adding equipment:", e)
+
+def show_equipments():
+    cursor.execute("SELECT * FROM gym_equipment")
+    equipments = cursor.fetchall()
+    print("\n--- Gym Equipment List ---")
+    for eq in equipments:
+        print(f"ID: {eq[0]}, Name: {eq[1]}, Quantity: {eq[2]}, Purchased: {eq[3]}, Last Maintenance: {eq[4]}")
+
+# --- Main Menu ---
+def main():
+    while True:
+        print("\n=== Gym Management System ===")
+        print("1. Admin Login")
+        print("2. Member Login")
+        print("3. Trainer Login")
+        print("4. Exit")
+        choice = input("Choose an option: ")
+
+        if choice == '1':
+            if admin_login():
+                while True:
+                    print("\n--- Admin Dashboard ---")
+                    print("1. Add Member")
+                    print("2. Show Members")
+                    print("3. Renew Membership")
+                    print("4. Add Trainer")
+                    print("5. Show Trainers")
+                    print("6. Book Gym Slot")
+                    print("7. Assign Diet Plan")
+                    print("8. Add Meal Plan")
+                    print("9. Add Cafeteria Membership")
+                    print("10. Add Child Play Membership")
+                    print("11. View Membership Time")
+                    print("12. Make Payment")
+                    print("13. View Payment History")
+                    print("14. Add Equipment")
+                    print("15. Show Equipments")
+                    print("16. Logout")
+                    admin_choice = input("Enter choice: ")
+
+                    if admin_choice == '1':
+                        add_member()
+                    elif admin_choice == '2':
+                        show_members()
+                    elif admin_choice == '3':
+                        renew_membership()
+                    elif admin_choice == '4':
+                        add_trainer()
+                    elif admin_choice == '5':
+                        show_trainers()
+                    elif admin_choice == '6':
+                        book_slot()
+                    elif admin_choice == '7':
+                        assign_diet()
+                    elif admin_choice == '8':
+                        add_meal()
+                    elif admin_choice == '9':
+                        add_cafeteria_membership()
+                    elif admin_choice == '10':
+                        add_child_play_membership()
+                    elif admin_choice == '11':
+                        view_membership_time()
+                    elif admin_choice == '12':
+                        make_payment()
+                    elif admin_choice == '13':
+                        view_payment_history()
+                    elif admin_choice == '14':
+                        add_equipment()
+                    elif admin_choice == '15':
+                        show_equipments()
+                    elif admin_choice == '16':
+                        break
+                    
+                    else:
+                        print("Invalid option. Please try again.")
+            else:
+                print("Invalid admin credentials.")
+        elif choice == '2':
+            member_login()
+        elif choice == '3':
+            trainer_login()
+        elif choice == '4':
+            print("Exiting...")
+            break
+        else:
+            print("Invalid choice. Please select from the menu.")
+
+if __name__ == "__main__":
+    main()
